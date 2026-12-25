@@ -8,3 +8,6 @@
 - **Control:** `control.v`
 - **Hazards:** `detection_hazaard.v` (hazard detection), `forwarding_unit.v` + `forwarding_mux.v` (data forwarding)
 - **Top / testbench:** `top_final.v`, `test.v`
+
+## Documentation
+- [`docs/Major-Task_CSE321.pdf`](docs/Major-Task_CSE321.pdf) – project specification (CSE321: Computer Organization & Architecture, Ain Shams University, Fall 2025)
