@@ -20,8 +20,7 @@ module hazard_detection_unit (
         // matches current instruction's source register
         if (IDEX_MemRead && 
             ((IDEX_rt == IFID_rs) || (IDEX_rt == IFID_rt))) begin
-            stall = 1'b1;
-            flush_IFID = 1'b1;
+            stall = 1'b1;       // IF/ID and PC hold; only ID/EX gets a bubble
             flush_IDEX = 1'b1;
         end
         

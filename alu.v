@@ -12,7 +12,7 @@ module ALU (
             3'b001: result = A - B;    // SUB
             3'b010: result = A & B;    // AND
             3'b011: result = A | B;    // OR
-            3'b100: result = ( (A) < (B)) ? 32'd1 : 32'd0 ; // SLT
+            3'b100: result = ($signed(A) < $signed(B)) ? 32'd1 : 32'd0; // SLT (signed)
             default: result = 32'd0;
         endcase
     end

@@ -46,10 +46,8 @@ module forwarding_unit (
                     forwardB = 2'b01;
             end
             
-            // Special case for SWI
-            if (MEMWB_is_swi && (IDEX_rs == MEMWB_rd) && 
-                !(EXMEM_is_swi && (IDEX_rs == EXMEM_rd)))
-                forwardA = 2'b01;
+            // SWI needs no special case here: its destination (rs) already arrives
+            // as MEMWB_rd, and EX/MEM must keep priority because it is newer
         end
     end
     

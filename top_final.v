@@ -35,8 +35,9 @@ module top_processor_pipelined_with_hazards (
         .clk(clk),
         .reset(reset || flush_IFID),
         .flush(1'b0),
-        .instr_in(stall ? 32'b0 : instr_IF),
-        .pc4_in(stall ? pc4_ID : pc4_IF),
+        .IFID_Write(~stall),
+        .instr_in(instr_IF),
+        .pc4_in(pc4_IF),
         .instr_out(instr_ID),
         .pc4_out(pc4_ID)
     );
@@ -93,6 +94,11 @@ module top_processor_pipelined_with_hazards (
         .read_data2(rd2_ID)
     );
 
+    // WB-to-ID bypass: the register file writes on the clock edge, so a value
+    // written in WB is passed directly to an instruction reading it in ID
+    wire [31:0] rd1_byp_ID = (RegWrite_WB && write_reg_WB != 5'd0 && write_reg_WB == rs_ID) ? write_data_WB : rd1_ID;
+    wire [31:0] rd2_byp_ID = (RegWrite_WB && write_reg_WB != 5'd0 && write_reg_WB == rt_ID) ? write_data_WB : rd2_ID;
+
     // Immediate Extension
     wire [31:0] imm_ext_ID;
     extend_16_to_32 EXT (
@@ -110,14 +116,16 @@ module top_processor_pipelined_with_hazards (
     wire [1:0] IDEX_RegDst, IDEX_Jump;
     wire IDEX_sign_ext;
     wire flush_IDEX;
+    wire [31:0] IDEX_jump_target;
+    wire [31:0] jump_target_ID = {pc4_ID[31:28], instr_ID[25:0], 2'b00};
     
   ID_EX idex_reg (
     .clk(clk),
     .reset(reset || flush_IDEX),
     .flush(1'b0),
     .pc4_in(pc4_ID),
-    .rd1_in(rd1_ID),
-    .rd2_in(rd2_ID),
+    .rd1_in(rd1_byp_ID),
+    .rd2_in(rd2_byp_ID),
     .imm_in(imm_ext_ID),
     .rs_in(rs_ID),
     .rt_in(rt_ID),
@@ -131,6 +139,14 @@ module top_processor_pipelined_with_hazards (
     .Branch_in(stall ? 1'b0 : Branch_ID),
     .ALUSrc_in(ALUSrc_ID),
     .RegDst_in(RegDst_ID),
+    .jump_target_in(jump_target_ID),
+    .Jump_in(Jump_ID),
+    .sign_ext_in(sign_ext_ID),
+    .is_swi_in(is_swi_ID),
+    .is_pmc_in(is_pmc_ID),
+    .is_jmn_in(is_jmn_ID),
+    .sel_mux2_in(sel_mux2_ID),
+    .sel_mux3_in(sel_mux3_ID),
     .pc4(IDEX_pc4),
     .rd1(IDEX_rd1),
     .rd2(IDEX_rd2),
@@ -146,7 +162,15 @@ module top_processor_pipelined_with_hazards (
     .MemtoReg(IDEX_MemtoReg),
     .Branch(IDEX_Branch),
     .ALUSrc(IDEX_ALUSrc),
-    .RegDst(IDEX_RegDst)
+    .RegDst(IDEX_RegDst),
+    .jump_target(IDEX_jump_target),
+    .Jump(IDEX_Jump),
+    .sign_ext(IDEX_sign_ext),
+    .is_swi(IDEX_is_swi),
+    .is_pmc(IDEX_is_pmc),
+    .is_jmn(IDEX_is_jmn),
+    .sel_mux2(IDEX_sel_mux2),
+    .sel_mux3(IDEX_sel_mux3)
 );
     assign IDEX_rt_hazard = IDEX_rt;
     assign IDEX_MemRead_hazard = IDEX_MemRead;
@@ -246,7 +270,8 @@ module top_processor_pipelined_with_hazards (
     wire EXMEM_RegWrite, EXMEM_MemRead, EXMEM_MemWrite, EXMEM_MemtoReg;
     wire EXMEM_is_swi, EXMEM_is_pmc, EXMEM_is_jmn, EXMEM_sel_mux2, EXMEM_sel_mux3;
     wire [31:0] EXMEM_alu_res, EXMEM_rd2, EXMEM_branch_target, EXMEM_swi_result;
-    wire [31:0] EXMEM_pc4;
+    wire [31:0] EXMEM_pc4, EXMEM_jump_target;
+    wire EXMEM_Branch;
     wire [4:0] EXMEM_write_reg;
     wire [1:0] EXMEM_Jump;
     
@@ -258,6 +283,15 @@ module top_processor_pipelined_with_hazards (
         .MemWrite_in(IDEX_MemWrite),
         .MemtoReg_in(IDEX_MemtoReg),
         .Branch_in(IDEX_Branch),
+        .Jump_in(IDEX_Jump),
+        .is_swi_in(IDEX_is_swi),
+        .is_pmc_in(IDEX_is_pmc),
+        .is_jmn_in(IDEX_is_jmn),
+        .sel_mux2_in(IDEX_sel_mux2),
+        .sel_mux3_in(IDEX_sel_mux3),
+        .swi_result_in(swi_result_EX),
+        .jump_target_in(IDEX_jump_target),
+        .pc4_in(IDEX_pc4),
         .alu_res_in(alu_res_EX),
         .rd2_in(alu_input_B_forwarded), // استخدم القيمة بعد الـforwarding
         .branch_target_in(branch_target_EX),
@@ -267,6 +301,15 @@ module top_processor_pipelined_with_hazards (
         .MemWrite(EXMEM_MemWrite),
         .MemtoReg(EXMEM_MemtoReg),
         .Branch(EXMEM_Branch),
+        .Jump(EXMEM_Jump),
+        .is_swi(EXMEM_is_swi),
+        .is_pmc(EXMEM_is_pmc),
+        .is_jmn(EXMEM_is_jmn),
+        .sel_mux2(EXMEM_sel_mux2),
+        .sel_mux3(EXMEM_sel_mux3),
+        .swi_result(EXMEM_swi_result),
+        .jump_target(EXMEM_jump_target),
+        .pc4(EXMEM_pc4),
         .alu_res(EXMEM_alu_res),
         .rd2(EXMEM_rd2),
         .branch_target(EXMEM_branch_target),
@@ -309,6 +352,7 @@ module top_processor_pipelined_with_hazards (
     data_memory_dualaddr_sync DM (
         .clk(clk),
         .memwrite(EXMEM_MemWrite),
+        .MemRead(EXMEM_MemRead),
         .write_addr(mem_write_addr_MEM),
         .write_data(mem_write_data_MEM),
         .read_addr(mem_read_addr_MEM),
@@ -327,11 +371,21 @@ module top_processor_pipelined_with_hazards (
         .reset(reset),
         .RegWrite_in(EXMEM_RegWrite),
         .MemtoReg_in(EXMEM_MemtoReg),
+        .is_swi_in(EXMEM_is_swi),
+        .is_pmc_in(EXMEM_is_pmc),
+        .is_jmn_in(EXMEM_is_jmn),
+        .swi_result_in(EXMEM_swi_result),
+        .jump_from_mem_in(jump_from_mem),
         .mem_data_in(mem_read_data_MEM),
         .alu_res_in(EXMEM_alu_res),
         .write_reg_in(EXMEM_write_reg),
         .RegWrite(MEMWB_RegWrite),
         .MemtoReg(MEMWB_MemtoReg),
+        .is_swi(MEMWB_is_swi),
+        .is_pmc(MEMWB_is_pmc),
+        .is_jmn(MEMWB_is_jmn),
+        .swi_result(MEMWB_swi_result),
+        .jump_from_mem(MEMWB_jump_from_mem),
         .mem_data(MEMWB_mem_data),
         .alu_res(MEMWB_alu_res),
         .write_reg(MEMWB_write_reg)
@@ -345,7 +399,7 @@ module top_processor_pipelined_with_hazards (
     wire [31:0] normal_wb_data;
     mux2 #(.N(32)) wb_mux (
         .a(MEMWB_alu_res),
-        .b(MEMWB_mem_data),
+        .b(mem_read_data_MEM), // the synchronous read output is valid in WB
         .sel(MEMWB_MemtoReg),
         .y(normal_wb_data)
     );
@@ -368,8 +422,13 @@ module top_processor_pipelined_with_hazards (
     );
     
     assign stall_debug = stall;
-    assign flush_IFID = flush_IFID_hazard || branch_taken_EX || (IDEX_Jump != 2'b00);
-    assign flush_IDEX = flush_IDEX_hazard;
+    // PMC/JMN read their target from the synchronous memory, so the new PC is
+    // known in WB. Instructions fetched after them are flushed while they move
+    // through EX, MEM and WB, so no wrong-path instruction reaches EX
+    wire memjump_EX  = IDEX_is_pmc  || IDEX_is_jmn;
+    wire memjump_WB  = MEMWB_is_pmc || MEMWB_is_jmn;
+    assign flush_IFID = flush_IFID_hazard || branch_taken_EX || (IDEX_Jump != 2'b00) || memjump_EX || memjump_WB;
+    assign flush_IDEX = flush_IDEX_hazard || branch_taken_EX || (IDEX_Jump != 2'b00) || memjump_EX;
 
     // ======================== Next PC Logic ======================
     always @(posedge clk) begin
@@ -379,14 +438,14 @@ module top_processor_pipelined_with_hazards (
         else if (stall) begin
             PC <= PC;
         end
-        else if (EXMEM_is_pmc || EXMEM_is_jmn) begin
+        else if (memjump_WB) begin
             PC <= jump_from_mem;
         end
         else if (branch_taken_EX) begin
             PC <= branch_target_EX;
         end
         else if (IDEX_Jump == 2'b01) begin
-            PC <= {IDEX_pc4[31:28], instr_ID[25:0], 2'b00}; // Jump target
+            PC <= IDEX_jump_target;
         end
         else begin
             PC <= pc4_IF;
